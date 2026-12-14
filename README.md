@@ -1,95 +1,71 @@
-# Pair the Microsoft Modern Keyboard with Fingerprint ID on Linux
+# Microsoft Modern Keyboard for Linux
 
-This tool pairs the rechargeable Microsoft Modern Keyboard with Fingerprint ID (USB ID `045e:0815`) over Bluetooth using its USB data cable. You need the keyboard, a Linux computer with Bluetooth Low Energy, an internet connection for setup, and administrator access. After wireless typing works, you can install the optional Bluetooth fingerprint driver, enroll a finger in Plasma or with fprintd, and test login. [Fingerprint setup](fingerprint/README.md)
+Pair the **Microsoft Modern Keyboard with Fingerprint ID** over a USB data cable, then unplug it and type over Bluetooth. You can also use the keyboard’s fingerprint reader with **fprintd** and KDE Plasma.
 
-## Guided installation
+This project supports the rechargeable model with USB ID **`045e:0815`**. The keyboard exchanges pairing data over USB, so searching for it in Bluetooth settings alone skips a required step.
 
-From a terminal in your Linux desktop session, run:
+## Quick start
+
+You need Linux, a Bluetooth Low Energy adapter, Git, internet access and a desktop account with `sudo`. Switch the keyboard on and connect it with a **USB data cable**. If you already type wirelessly, leave it unplugged.
 
 ```sh
-git clone https://github.com/auzair/ms-modern-keyboard-pair.git
-cd ms-modern-keyboard-pair
+git clone https://github.com/auzair/microsoft-modern-keyboard-linux.git
+cd microsoft-modern-keyboard-linux
 ./install.sh
 ```
 
-If you already cloned this repository, run `git pull --ff-only` and `./install.sh` there. Run as your normal user. The installer calls sudo for system changes. It installs dependencies, guides you through USB pairing and unplugging, checks wireless reconnect, downloads and checks the Microsoft engine, builds both components, and enrolls and verifies your right index. A successful fresh scan prints **verify-match**. Existing enrollment for the selected finger is reused.
+Run as your normal user. Choose a number from the menu or run a command directly. For fingerprint actions, press Enter to use your right index finger or enter another finger name.
 
-- Already paired? Run `./install.sh --paired ADDRESS` using the **wireless** keyboard address. To find it while unplugged, run `bluetoothctl devices Connected`.
-- Prefer another finger? Use `./install.sh --finger left-index-finger`. After installation, enroll another finger without rebuilding with `/usr/bin/python3 -I fingerprint/enroll.py left-index-finger`.
-- Only need typing? Use `./install.sh --pair-only`. Use `--index 1` to pair with hci1.
-- Full setup requires x86-64 Linux with systemd, sudo and internet access. The installer includes package steps for Fedora, Debian/Ubuntu and Arch families. Fedora 45 is the hardware-tested platform. Other distributions with the prerequisites installed can use `--skip-packages`.
-- Login policy is managed by your distribution. After the verification test, follow the [desktop login and PAM instructions](fingerprint/README.md#6-enable-fingerprint-authentication-for-your-desktop).
+| Goal | Menu | Command |
+| --- | :---: | --- |
+| Pair for wireless typing | 1 | `./install.sh --pair-only` |
+| Pair and set up fingerprints | 2 | `./install.sh --full` |
+| Add fingerprints to a paired keyboard | 3 | `./install.sh --paired` |
+| Enroll another finger and test it | 4 | `./install.sh --enroll --finger left-index-finger` |
+| Test an existing enrollment | 5 | `./install.sh --verify` |
+| Check hardware and software without installing anything | 6 | `./install.sh --check` |
 
-The following sections describe manual pairing and troubleshooting.
+### Wireless typing
 
-## 1. Install the prerequisites
+1. **Keep the USB cable attached.** Pairing briefly disconnects other Bluetooth devices. Use a wired keyboard or SSH to run the installer.
+2. Press Enter when ready. Wait for the installer to print **Wireless keyboard address** and tell you to unplug.
+3. **Unplug and tap Shift.** When you see **Wireless keyboard connected**, type in a text editor to confirm the keys work.
 
-Use the command for your distribution. These commands assume that your account can run `sudo`. If you use a root shell instead, omit `sudo`. Run the later download and virtual environment steps as your ordinary user.
+You can stop here with option 1. To use a second adapter, run `./install.sh --pair-only --index 1` for `hci1`. The default is `hci0`.
 
-| Distribution | Setup command |
+### Fingerprint setup
+
+Use option 2 for a fresh setup or option 3 if wireless typing already works. With the cable unplugged, tap Shift to wake the keyboard. The installer checks the reader, downloads and verifies Microsoft’s x64 engine, builds a local Podman image and installs a custom libfprint for the fprintd service. The first build can take several minutes.
+
+Close other enrollment windows. Touch the sensor with your **right index finger**, lifting fully and shifting position a little between touches. A final fresh scan should print **`verify-match`**. If that finger is already enrolled, the installer reuses it.
+
+- To choose another finger, add `--finger left-index-finger` or `--finger right-thumb`. Use the same name when verifying.
+- To retry a scan without rebuilding, run `./install.sh --verify`. If enrollment was interrupted, run `./install.sh --enroll`.
+- To use fingerprints at sign-in, follow the [desktop login guide](fingerprint/README.md#6-enable-fingerprint-authentication-for-your-desktop). Keep password access available while testing. A successful scan confirms the reader works. Your desktop controls sign-in.
+
+## Compatibility and system changes
+
+| Feature | Requirements | What changes |
+| --- | --- | --- |
+| Wireless typing | Python 3.11+, BlueZ, hidraw and a BLE adapter with a public address | Pairs on the selected adapter and saves the bond in `/var/lib/bluetooth`. The pairing environment is temporary. |
+| Fingerprints | x86-64 Linux with systemd, fprintd and Podman | Adds a systemd socket and an fprintd override. The packaged library stays in place. fprintd stores enrolled templates. |
+
+The original hardware tests used Fedora 45 x86-64, BlueZ 5.88, an Intel Bluetooth controller and KDE Plasma. The installer includes package commands for Fedora, Debian/Ubuntu and Arch families. Other distributions and service managers have limited testing. Use `--skip-packages` with an action if you manage dependencies yourself. USB pairing still installs Bumble into a temporary Python environment.
+
+## Troubleshooting
+
+| What happened | What to try |
 | --- | --- |
-| Debian, Ubuntu, Linux Mint | `sudo apt update && sudo apt install git python3 python3-venv bluez usbutils` |
-| Fedora | `sudo dnf install git python3 bluez usbutils` |
-| Arch Linux, EndeavourOS | `sudo pacman -S --needed git python bluez bluez-utils usbutils` |
-| openSUSE | `sudo zypper install git python3 python3-pip bluez usbutils` |
+| Keyboard missing over USB | Run `lsusb -d 045e:0815`. If there’s no output, check the model, try another data cable and connect directly to the computer. |
+| Pairing timed out | Keep USB attached, switch the keyboard off and on, then retry with the same adapter. |
+| Two Bluetooth entries appeared | Keep both. Some keyboards report separate pairing and typing addresses. Use the **wireless** address for fingerprints. |
+| No reconnect after unplugging | Tap Shift and run `bluetoothctl devices Connected`. Use `./install.sh --check` to inspect adapters and tools. |
+| More than one keyboard detected | Run `./install.sh --paired ADDRESS`, replacing `ADDRESS` with the wireless address printed by the installer. |
+| Driver build or enrollment failed | Wireless pairing is a separate step. Retry with `./install.sh --paired` after a build failure or `./install.sh --enroll` after a successful install. See [driver troubleshooting and removal](fingerprint/README.md#troubleshooting-and-removal). |
 
-Run these checks before continuing:
+## Guides
 
-```sh
-python3 --version
-command -v btmgmt
-bluetoothctl list
-```
-
-Use Python 3.11 or newer. If your distribution installs it under a versioned command such as `python3.12`, use that command to create the virtual environment below. If `btmgmt` prints no path, install the package providing that BlueZ utility for your distribution. If no controller appears, enable the Bluetooth service and adapter first.
-
-## 2. Connect the keyboard and download the tool
-
-Switch on the keyboard and plug it directly into the Linux computer with a USB **data** cable. Check that this prints a Microsoft device:
-
-```sh
-lsusb -d 045e:0815
-```
-
-If it prints nothing, check the cable, port and keyboard model. Then run:
-
-```sh
-git clone https://github.com/auzair/ms-modern-keyboard-pair.git
-cd ms-modern-keyboard-pair
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-```
-
-## 3. Pair over the cable
-
-Bluetooth devices on the computer briefly disconnect during pairing. Use SSH or a wired keyboard to run the command. Leave the Microsoft keyboard plugged in until the command finishes.
-
-```sh
-sudo .venv/bin/python pair.py
-```
-
-The default adapter is `hci0`. If you have several, run `sudo btmgmt info` to identify the one you want. For `hci1`, run `sudo .venv/bin/python pair.py --index 1`. The tool reads the keyboard's temporary pairing key over USB, pairs with the selected adapter, and installs the authenticated encryption keys for both addresses the keyboard reports over USB. Some units use a different address for typing after the cable is removed. The tool preserves existing BlueZ service records and registers the keyboard’s HID service for reconnect.
-
-**Other service managers.** The tool recognizes systemd, OpenRC, and a SysV service at `/etc/init.d/bluetooth`. For runit, s6, or a custom installation, stop `bluetoothd` using your service manager, run `sudo .venv/bin/python pair.py --manual-service`, restart the daemon, and run `bluetoothctl power on`. Restart the daemon even if pairing reports an error.
-
-## 4. Unplug and verify
-
-Unplug the cable, wait a few seconds, and tap Shift once. BlueZ should reconnect automatically. Type in a text editor to verify. To check the connection, replace `ADDRESS` with the value printed beside `Wireless keyboard address`.
-
-```sh
-bluetoothctl info ADDRESS
-```
-
-Look for `Paired: yes` and `Connected: yes`. Typing with USB unplugged confirms the wireless input works. You can wake a sleeping keyboard with Shift and use its saved pairing again.
-
-## Refresh pairing or recover automatic reconnect
-
-Use the same adapter that will handle wireless typing. Leave the keyboard switched on and plugged into a USB data port through the entire pairing command. Wait for **Bond received and authenticated=True** and the final unplug message. If the cable handshake times out, switch the keyboard off, pause briefly, turn it on with USB still connected, and rerun the pairing command. Once unplugged, wake it with Shift and check the **wireless keyboard address** printed by the tool. If your unit reports two different addresses, BlueZ can show two entries. Removing either as a duplicate can break the saved pairing or reconnection. To refresh the bond, repeat step 3 over USB. The tool updates both records when the addresses differ.
-
-Windows identifies the pairing collection by vendor usage page `0xFF05` and usage `0x01`. The Linux tool exchanges reports `0x24` and `0x27` through hidraw. The cable setup includes the local adapter address. Ordinary Bluetooth discovery alone skips that exchange. [Pairing protocol, driver offsets, and primary sources](fingerprint/REFERENCES.md)
-
-## Compatibility
-
-The pairing procedure worked on Fedora x86-64 with BlueZ 5.88 and an Intel Bluetooth controller. Other distributions and service managers have setup instructions here but have not been tested on hardware. The tool expects Linux hidraw, Bluetooth HCI user channels, an adapter with a public Bluetooth address, and the standard BlueZ storage directory at `/var/lib/bluetooth`. Only USB model `045e:0815` is supported.
-
-[Live USB and Bluetooth fingerprint viewer and optional Plasma Login preview](fingerprint/README.md#live-usb-and-bluetooth-ridge-viewer)
+- [Manual pairing, OpenRC, SysV and custom Bluetooth services](docs/pairing.md)
+- [Manual fingerprint setup and desktop integration](fingerprint/README.md)
+- [Optional live fingerprint viewer over USB or Bluetooth](fingerprint/README.md#live-usb-and-bluetooth-ridge-viewer)
+- [Pairing protocol, driver implementation and hardware test notes](fingerprint/REFERENCES.md)

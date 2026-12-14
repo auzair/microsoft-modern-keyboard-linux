@@ -1,0 +1,27 @@
+name: Linux checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check installer scripts
+        run: |
+          shellcheck -x install.sh scripts/setup.sh fingerprint/*.sh
+          ./install.sh --help
+      - name: Run hardware-independent tests
+        run: |
+          python3 -m compileall -q *.py fingerprint
+          python3 -m unittest -v
+          python3 -m unittest discover -s fingerprint -v

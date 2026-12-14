@@ -16,50 +16,73 @@ CONTROL_UUID = "a8f04cfb-db4e-42e9-aab1-930030bdc276"
 IMAGE_UUID = "7d38d135-7dc3-4fb0-8ae8-32cee56cc1e9"
 
 
-def discover(address):
-    bus = dbus.SystemBus()
-    objects = dbus.Interface(
-        bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager"
-    ).GetManagedObjects()
-    devices = [
-        path
+class MultipleKeyboards(RuntimeError):
+    pass
+
+
+def select_reader(objects, address=None):
+    """Choose a connected, bonded device by its fingerprint service, never its alias."""
+    devices = {
+        path: str(device["Address"]).upper()
         for path, interfaces in objects.items()
         if (device := interfaces.get("org.bluez.Device1"))
-        and device["Address"].upper() == address.upper()
+        and (address is None or device["Address"].upper() == address.upper())
         and device.get("Connected")
         and device.get("Paired")
         and device.get("Bonded", True)
         and device.get("ServicesResolved")
-    ]
-    if len(devices) != 1:
+    }
+    if not devices:
         raise RuntimeError(
-            "Expected one connected, paired keyboard with resolved services. Check the wireless address and wake the keyboard."
+            "No paired keyboard with resolved services. Unplug USB, tap Shift and check the wireless address."
         )
-    services = [
-        path
+    services = {
+        path: devices[svc["Device"]]
         for path, interfaces in objects.items()
         if (svc := interfaces.get("org.bluez.GattService1"))
-        and svc.get("Device") == devices[0]
+        and svc.get("Device") in devices
         and svc.get("UUID") == SERVICE_UUID
-    ]
-    if len(services) != 1:
-        raise RuntimeError("Fingerprint service unavailable on the selected keyboard")
+    }
+    if not services:
+        raise RuntimeError("No connected keyboard exposes the Microsoft fingerprint service.")
+    if len(services) > 1:
+        if address:
+            raise MultipleKeyboards("Multiple services for this address. Disconnect the extra adapter.")
+        raise MultipleKeyboards(
+            "Multiple readers found. Run ./install.sh --paired ADDRESS with one of these addresses: "
+            + ", ".join(sorted(services.values()))
+        )
+    service, wireless = next(iter(services.items()))
 
     def characteristic(uuid):
         paths = [
             path
             for path, interfaces in objects.items()
             if (c := interfaces.get("org.bluez.GattCharacteristic1"))
-            and c.get("Service") == services[0]
+            and c.get("Service") == service
             and c.get("UUID") == uuid
         ]
         if len(paths) != 1:
             raise RuntimeError("Fingerprint characteristic unavailable: " + uuid)
-        return dbus.Interface(
-            bus.get_object("org.bluez", paths[0]), "org.bluez.GattCharacteristic1"
-        )
+        return paths[0]
 
-    return characteristic(CONTROL_UUID), characteristic(IMAGE_UUID)
+    return wireless, characteristic(CONTROL_UUID), characteristic(IMAGE_UUID)
+
+
+def reader_paths(bus, address=None):
+    objects = dbus.Interface(
+        bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager"
+    ).GetManagedObjects()
+    return select_reader(objects, address)
+
+
+def discover(address):
+    bus = dbus.SystemBus()
+    _, control, image = reader_paths(bus, address)
+    return tuple(
+        dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.GattCharacteristic1")
+        for path in (control, image)
+    )
 
 
 def send_command(control, opcode, session, sequence):
@@ -238,12 +261,19 @@ def run():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--probe":
-        discover(sys.argv[2])
-        print(
-            "Found the bonded keyboard and both Bluetooth fingerprint characteristics."
-        )
-    elif len(sys.argv) == 1:
+    if len(sys.argv) == 1:
         run()
+    elif sys.argv[1:] == ["--find"] or (len(sys.argv) == 3 and sys.argv[1] == "--probe"):
+        try:
+            if sys.argv[1] == "--find":
+                print(reader_paths(dbus.SystemBus())[0])
+            else:
+                discover(sys.argv[2])
+                print("Found the bonded keyboard and both Bluetooth fingerprint characteristics.")
+        except MultipleKeyboards as exc:
+            print(exc, file=sys.stderr)
+            sys.exit(2)
+        except (RuntimeError, dbus.DBusException) as exc:
+            sys.exit(f"Bluetooth: {exc}")
     else:
-        sys.exit("Usage: broker.py --probe WIRELESS_ADDRESS")
+        sys.exit("Usage: broker.py --find | --probe WIRELESS_ADDRESS")

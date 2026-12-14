@@ -1,10 +1,63 @@
 """Synthetic regression tests for the BLE image parser. No hardware required."""
 
 import itertools
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
-import broker
+with patch.dict(sys.modules, {"dbus": Mock()}):
+    import broker
+
+
+class ReaderDiscovery(unittest.TestCase):
+    @staticmethod
+    def reader(path, address):
+        return {
+            path: {"org.bluez.Device1": {
+                "Address": address, "Connected": True, "Paired": True,
+                "Bonded": True, "ServicesResolved": True,
+            }},
+            path + "/svc": {"org.bluez.GattService1": {
+                "Device": path, "UUID": broker.SERVICE_UUID,
+            }},
+            path + "/control": {"org.bluez.GattCharacteristic1": {
+                "Service": path + "/svc", "UUID": broker.CONTROL_UUID,
+            }},
+            path + "/image": {"org.bluez.GattCharacteristic1": {
+                "Service": path + "/svc", "UUID": broker.IMAGE_UUID,
+            }},
+        }
+
+    def setUp(self):
+        self.address = "AA:BB:CC:DD:EE:FF"
+        self.objects = self.reader("/one", self.address)
+
+    def test_selects_reader_with_both_characteristics(self):
+        self.assertEqual(broker.select_reader(self.objects),
+                         (self.address, "/one/control", "/one/image"))
+        del self.objects["/one/image"]
+        with self.assertRaisesRegex(RuntimeError, "characteristic"):
+            broker.select_reader(self.objects)
+
+    def test_requires_active_bond_and_services(self):
+        for flag in ("Connected", "Paired", "Bonded", "ServicesResolved"):
+            with self.subTest(flag=flag):
+                props = self.objects["/one"]["org.bluez.Device1"]
+                with patch.dict(props, {flag: False}), self.assertRaises(RuntimeError):
+                    broker.select_reader(self.objects)
+
+    def test_ignores_other_services(self):
+        self.objects["/one/svc"]["org.bluez.GattService1"]["UUID"] = "unrelated"
+        with self.assertRaisesRegex(RuntimeError, "Microsoft fingerprint service"):
+            broker.select_reader(self.objects)
+
+    def test_ambiguous_devices_need_an_address(self):
+        self.objects.update(self.reader("/two", "11:22:33:44:55:66"))
+        with self.assertRaisesRegex(broker.MultipleKeyboards, "--paired"):
+            broker.select_reader(self.objects)
+        self.assertEqual(broker.select_reader(self.objects, self.address.lower())[0], self.address)
+        with self.assertRaises(RuntimeError):
+            broker.select_reader(self.objects, "00:00:00:00:00:00")
 
 
 class ImageTransfer(unittest.TestCase):

@@ -33,7 +33,7 @@ def perform(reader, action, finger):
     return result[0]
 
 
-def main(finger):
+def main(finger, verify_only=False):
     DBusGMainLoop(set_as_default=True)
     bus = dbus.SystemBus()
     manager = dbus.Interface(
@@ -53,6 +53,8 @@ def main(finger):
         if error.get_dbus_name() != SERVICE + ".Error.NoEnrolledPrints":
             raise
         saved = []
+    if verify_only and finger not in saved:
+        sys.exit(f"No enrollment for {finger}. Run ./install.sh --enroll --finger {finger} first.")
     reader.Claim("")
     try:
         if finger not in saved:
@@ -63,15 +65,15 @@ def main(finger):
             print(f"Using your existing {finger} enrollment.")
         print("Lift your finger, then make a fresh verification scan.", flush=True)
         if perform(reader, "Verify", finger) != "verify-match":
-            sys.exit("Verification did not match. The saved enrollment is available for another attempt.")
+            sys.exit(f"No match. Retry with ./install.sh --verify --finger {finger}")
     finally:
         reader.Release()
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: enroll.py right-index-finger")
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] == "--verify"):
+        sys.exit("Usage: enroll.py right-index-finger [--verify]")
     try:
-        main(sys.argv[1])
+        main(sys.argv[1], verify_only=len(sys.argv) == 3)
     except dbus.DBusException as exc:
         sys.exit(f"fprintd: {exc.get_dbus_message()}")

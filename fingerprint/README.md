@@ -4,7 +4,11 @@ This is an optional driver for the Microsoft Modern Keyboard with Fingerprint ID
 
 **Tested on hardware:** Fedora 45 x86-64, BlueZ 5.88, libfprint 1.94.100, fprintd 1.94.5 and KDE Plasma. Both index fingers enrolled and verified with the cable unplugged. Plasma’s fingerprint PAM service also accepted a fresh right-index scan. The runtime uses systemd, BlueZ, a local Podman image and the x64 Fingerprint Cards engine from Microsoft’s driver package. Other x86-64 systemd distributions can build the source. ARM, non-systemd fingerprint installations, additional readers and other display managers have not been hardware-tested.
 
-For automatic setup, run `./install.sh` from the repository root. The [guided installation](../README.md#guided-installation) handles these builds and enrollment. The commands below are the manual alternative.
+For [guided setup](../README.md#fingerprint-setup), run `./install.sh --paired` from the repository root with the cable unplugged. The installer looks for one connected keyboard with the Microsoft fingerprint service. If it finds more than one, use `./install.sh --paired ADDRESS` with the wireless address it reports.
+
+Already installed? Run `./install.sh --enroll --finger left-index-finger` to add a finger or `./install.sh --verify --finger left-index-finger` to test it. Both commands select the keyboard reader by name. Jump to [desktop login](#6-enable-fingerprint-authentication-for-your-desktop) or [troubleshooting and removal](#troubleshooting-and-removal) as needed.
+
+The numbered steps below cover manual installation.
 
 ## 1. Install host packages
 
@@ -116,24 +120,24 @@ This leaves saved templates and the Bluetooth pairing in place. To remove the op
 
 ## Live USB and Bluetooth ridge viewer
 
-On x86-64 Linux install Python 3 with PyGObject, GTK 4, Pillow, PyUSB and dbus-python. Use the same Microsoft installer and Podman engine as above. Build the image as your **desktop user** for the viewer, or copy an updated root-built image into your own Podman storage. From this directory:
+On x86-64 Linux install Python 3 with PyGObject, GTK 4, Pillow, PyUSB and dbus-python. Use the same Microsoft installer and Podman engine as above. Build the image as your **desktop user** for the viewer, or copy an updated root-built image into your own Podman storage. From the repository root:
 
 ```sh
 sudo podman save localhost/mskbd-fpc-engine:1 | podman load
-python3 viewer.py --address "$address"
+python3 fingerprint/viewer.py --address "$address"
 ```
 
 Close other fingerprint applications first. The viewer checks for USB product 045e:0815 before each scan and otherwise connects to the paired wireless typing address. Plug or unplug between touches. Your account needs access to the USB device through the local seat or a device-specific udev rule. A touch produces one corrected grayscale image. Close the viewer before using fingerprint authentication. The application keeps pixels in memory only.
 
 ### Optional Plasma Login preview
 
-This preview accompanies **Bluetooth** fprintd verification in KDE Plasma Login Manager. The greeter shows a touch prompt, then the corrected scan and match status briefly. People looking at the sign-in display can see the ridges. The socket lives in the greeter account’s private runtime directory. Both ends check the peer account. Password authentication and the distribution's PAM configuration are independent of this display.
+**Experimental.** The installer leaves this preview disabled. A working greeter overlay has not been confirmed. This preview accompanies **Bluetooth** fprintd verification in KDE Plasma Login Manager. It is designed to show a touch prompt, then briefly display the corrected scan and match status. People looking at the sign-in display can see the ridges. The socket lives in the greeter account’s private runtime directory. Both ends check the peer account. Password authentication and the distribution's PAM configuration are independent of this display.
 
-Install the current engine and broker using the fingerprint instructions above. Install the viewer dependencies system-wide so the greeter can load them. On systems with the `plasmalogin` account and `plasma-login-wayland.target`, run from this directory:
+Install the current engine and broker using the fingerprint instructions above. Install the viewer dependencies system-wide so the greeter can load them. On systems with the `plasmalogin` account and `plasma-login-wayland.target`, run from the repository root:
 
 ```sh
-sudo install -m 0644 viewer.py /usr/local/libexec/mskbd-fpc/viewer.py
-sudo install -Dm 0644 mskbd-login-preview.service /etc/systemd/user/mskbd-login-preview.service
+sudo install -m 0644 fingerprint/viewer.py /usr/local/libexec/mskbd-fpc/viewer.py
+sudo install -Dm 0644 fingerprint/mskbd-login-preview.service /etc/systemd/user/mskbd-login-preview.service
 sudo systemctl --global enable mskbd-login-preview.service
 ```
 
